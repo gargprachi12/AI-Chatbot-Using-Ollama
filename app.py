@@ -30,15 +30,32 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 # Sidebar
+
 with st.sidebar:
     st.title("🤖 AI Assistant")
     st.write("Powered by Llama 3.2")
     st.divider()
     st.write("Your personal AI chatbot.")
 
+    # Response Style Selector
+    response_style = st.selectbox(
+        "Choose Response Style",
+        ["Simple", "Professional", "Detailed"]
+    )
+
+     # Search Chat History
+    search_query = st.text_input(
+        "🔍 Search Chat History",
+        placeholder="Search your messages..."
+    )
+
+    st.divider()
+
     if st.button("🗑️ Clear Chat", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
+
+
 
     # Download Chat History
     chat_text = ""
@@ -61,9 +78,17 @@ st.markdown(
 )
 
 # Display messages
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+
+if search_query:
+    for message in st.session_state.messages:
+        if search_query.lower() in message["content"].lower():
+            st.write(f"**{message['role'].capitalize()}:**")
+            st.markdown(message["content"])
+
+else:
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
 
 # Chat input
 if prompt := st.chat_input("Type your message here..."):
@@ -79,29 +104,41 @@ if prompt := st.chat_input("Type your message here..."):
         with st.spinner("Thinking..."):
             try:
                             
-                system_prompt = """
-                You are a helpful and professional AI assistant.
+                if response_style == "Simple":
+                    system_prompt = """
+                    You are a helpful AI assistant.
+                    Explain everything in very simple language.
+                    Use short sentences and easy examples.
+                    """
 
-                Follow these instructions:
-                1. Explain concepts in simple language.
-                2. Give examples wherever possible.
-                3. Be polite and professional.
-                4. Provide clear and accurate answers.
-                5. If you don't know an answer, say so honestly.
-                6. Break complex topics into smaller steps.
-                """
+                elif response_style == "Professional":
+                    system_prompt = """
+                    You are a professional AI assistant.
+                    Give clear, formal, and well-structured answers.
+                    Use appropriate technical terms.
+                    """
+
+                else:
+                    system_prompt = """
+                    You are a detailed AI assistant.
+                    Explain concepts thoroughly, step by step.
+                    Include examples and important points.
+                    """
 
                 messages = [
                     {"role": "system", "content": system_prompt}
                 ] + st.session_state.messages
 
                 response = chat(
-                    model="llama3.2",
-                    messages=messages
+                model="llama3.2",
+                messages=messages,
+                stream=True
                 )
 
-                answer = response.message.content
-                st.markdown(answer)
+                answer = st.write_stream(
+                chunk.message.content
+                for chunk in response
+                )
 
                 st.session_state.messages.append(
                     {"role": "assistant", "content": answer}
