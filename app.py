@@ -1,5 +1,6 @@
 import streamlit as st
-from ollama import chat
+from ollama import chat, embed
+from pypdf import PdfReader
 
 # Page configuration
 st.set_page_config(
@@ -29,12 +30,37 @@ h1 {
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if "pdf_text" not in st.session_state:
+    st.session_state.pdf_text = ""
+
+if "pdf_embeddings" not in st.session_state:
+    st.session_state.pdf_embeddings = []
+
 # Sidebar
 
 with st.sidebar:
     st.title("🤖 AI Assistant")
     st.write("Powered by Llama 3.2")
     st.divider()
+
+    # PDF Upload
+    uploaded_file = st.file_uploader(
+        "Upload your PDF",
+        type=["pdf"]
+    )
+
+    if uploaded_file is not None:
+        pdf_reader = PdfReader(uploaded_file)
+
+        text = ""
+
+        for page in pdf_reader.pages:
+            text += page.extract_text() or ""
+
+        st.session_state.pdf_text = text
+
+        st.success("PDF uploaded successfully!")
+
     st.write("Your personal AI chatbot.")
 
     # Response Style Selector
@@ -43,7 +69,7 @@ with st.sidebar:
         ["Simple", "Professional", "Detailed"]
     )
 
-     # Search Chat History
+    # Search Chat History
     search_query = st.text_input(
         "🔍 Search Chat History",
         placeholder="Search your messages..."
@@ -51,11 +77,10 @@ with st.sidebar:
 
     st.divider()
 
+    # Clear Chat
     if st.button("🗑️ Clear Chat", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
-
-
 
     # Download Chat History
     chat_text = ""
@@ -70,8 +95,43 @@ with st.sidebar:
         mime="text/plain",
         use_container_width=True
     )
+
+
+# Text Chunking Function
+def split_text(text, chunk_size=500):
+
+    chunks = []
+
+    for i in range(0, len(text), chunk_size):
+        chunk = text[i:i + chunk_size]
+        chunks.append(chunk)
+
+    return chunks
+
+# Create chunks from PDF text
+pdf_chunks = []
+
+if st.session_state.pdf_text:
+    pdf_chunks = split_text(st.session_state.pdf_text)
+
+    st.write("Total PDF Chunks:", len(pdf_chunks))
+
+    with st.expander("View PDF Chunks"):
+        for i, chunk in enumerate(pdf_chunks):
+            st.write(f"Chunk {i + 1}")
+            st.write(chunk)
+            st.divider()
+
+
+
 # Main heading
 st.title("My AI Chatbot")
+
+
+# Display extracted PDF text
+if st.session_state.pdf_text:
+    with st.expander("📄 View Extracted PDF Text"):
+        st.text(st.session_state.pdf_text[:3000])
 st.markdown(
     '<p class="subtitle">Ask me anything. I am here to help!</p>',
     unsafe_allow_html=True
@@ -125,9 +185,20 @@ if prompt := st.chat_input("Type your message here..."):
                     Include examples and important points.
                     """
 
+                # Add PDF content to the system prompt
+                if st.session_state.pdf_text:
+                    system_prompt += f"""
+
+                    Use the following PDF content to answer the user's questions.
+                    If the answer is not available in the PDF, say so clearly.
+
+                    PDF Content:
+                    {st.session_state.pdf_text[:10000]}
+                    """
+
                 messages = [
                     {"role": "system", "content": system_prompt}
-                ] + st.session_state.messages
+                    ] + st.session_state.messages
 
                 response = chat(
                 model="llama3.2",
@@ -146,3 +217,25 @@ if prompt := st.chat_input("Type your message here..."):
 
             except Exception as e:
                 st.error(f"Error: {e}")
+
+# Generate Embeddings for PDF Chunks
+
+if st.button("Generate PDF Embeddings"):
+
+    if pdf_chunks:
+
+        result = embed(
+            model="nomic-embed-text",
+            input=pdf_chunks
+        )
+
+        st.session_state.pdf_embeddings = result["embeddings"]
+
+        st.success("PDF Embeddings Generated Successfully!")
+
+        st.write("Total Embeddings:", len(result["embeddings"]))
+
+        st.write("Vector Dimensions:", len(result["embeddings"][0]))
+
+    else:
+        st.warning("Please upload a PDF first.")
