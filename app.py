@@ -1,6 +1,7 @@
 import streamlit as st
 from ollama import chat, embed
 from pypdf import PdfReader
+import numpy as np
 
 # Page configuration
 st.set_page_config(
@@ -99,7 +100,7 @@ with st.sidebar:
 
 # Text Chunking Function
 def split_text(text, chunk_size=500):
-
+    
     chunks = []
 
     for i in range(0, len(text), chunk_size):
@@ -107,6 +108,27 @@ def split_text(text, chunk_size=500):
         chunks.append(chunk)
 
     return chunks
+
+# Calculate Cosine Similarity
+
+def cosine_similarity(vector1, vector2):
+
+    dot_product = np.dot(vector1, vector2)
+
+    norm1 = np.linalg.norm(vector1)
+    norm2 = np.linalg.norm(vector2)
+
+    similarity = dot_product / (norm1 * norm2)
+
+    return similarity
+
+if st.button("Test Cosine Similarity"):
+    vector_a = np.array([1, 2, 3])
+    vector_b = np.array([1, 2, 3])
+
+    score = cosine_similarity(vector_a, vector_b)
+
+    st.write("Similarity Score:", score)
 
 # Create chunks from PDF text
 pdf_chunks = []
@@ -160,10 +182,11 @@ if prompt := st.chat_input("Type your message here..."):
     with st.chat_message("user"):
         st.markdown(prompt)
 
+    
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
-                            
+
                 if response_style == "Simple":
                     system_prompt = """
                     You are a helpful AI assistant.
@@ -185,30 +208,58 @@ if prompt := st.chat_input("Type your message here..."):
                     Include examples and important points.
                     """
 
-                # Add PDF content to the system prompt
-                if st.session_state.pdf_text:
+                # RAG: Retrieve Relevant PDF Chunks
+
+                if st.session_state.pdf_text and st.session_state.pdf_embeddings:
+
+                    question_result = embed(
+                        model="nomic-embed-text",
+                        input=prompt
+                    )
+
+                    question_embedding = question_result["embeddings"][0]
+
+                    scores = []
+
+                    for i, chunk_embedding in enumerate(st.session_state.pdf_embeddings):
+                        score = cosine_similarity(
+                            question_embedding,
+                            chunk_embedding
+                        )
+
+                        scores.append((score, i))
+
+                    scores.sort(reverse=True)
+
+                    top_chunks = []
+
+                    for score, index in scores[:3]:
+                        top_chunks.append(pdf_chunks[index])
+
+                    retrieved_context = "\n\n".join(top_chunks)
+
                     system_prompt += f"""
 
-                    Use the following PDF content to answer the user's questions.
-                    If the answer is not available in the PDF, say so clearly.
+                    Answer the user's question using the following retrieved PDF content.
+                    If the answer is not available in this content, say so clearly.
 
-                    PDF Content:
-                    {st.session_state.pdf_text[:10000]}
+                    PDF Context:
+                    {retrieved_context}
                     """
 
                 messages = [
                     {"role": "system", "content": system_prompt}
-                    ] + st.session_state.messages
+                ] + st.session_state.messages
 
                 response = chat(
-                model="llama3.2",
-                messages=messages,
-                stream=True
+                    model="llama3.2",
+                    messages=messages,
+                    stream=True
                 )
 
                 answer = st.write_stream(
-                chunk.message.content
-                for chunk in response
+                    chunk.message.content
+                    for chunk in response
                 )
 
                 st.session_state.messages.append(
@@ -217,6 +268,7 @@ if prompt := st.chat_input("Type your message here..."):
 
             except Exception as e:
                 st.error(f"Error: {e}")
+
 
 # Generate Embeddings for PDF Chunks
 
@@ -239,3 +291,51 @@ if st.button("Generate PDF Embeddings"):
 
     else:
         st.warning("Please upload a PDF first.")
+
+# Search PDF using Vector Similarity
+
+question = st.text_input("Ask a question about your PDF")
+
+if question and st.session_state.pdf_embeddings:
+
+    question_result = embed(
+        model="nomic-embed-text",
+        input=question
+    )
+
+    question_embedding = question_result["embeddings"][0]
+
+    scores = []
+
+    for i, chunk_embedding in enumerate(st.session_state.pdf_embeddings):
+
+        score = cosine_similarity(
+            question_embedding,
+            chunk_embedding
+        )
+
+        scores.append((score, i))
+
+    scores.sort(reverse=True)
+
+    st.write("Similarity Scores:", scores)
+
+    # Retrieve Top 3 Relevant Chunks
+    top_chunks = []
+
+    for score, index in scores[:3]:
+        top_chunks.append(pdf_chunks[index])
+
+    st.write("Most Relevant PDF Chunks:")
+
+    for i, chunk in enumerate(top_chunks):
+        st.write(f"Chunk {i + 1}")
+        st.write(chunk)
+
+    # Combine Retrieved Chunks
+    retrieved_context = "\n\n".join(top_chunks)
+
+    st.write("Retrieved Context:")
+    st.write(retrieved_context)
+
+    st.success("Question Embedding Generated Successfully!")
